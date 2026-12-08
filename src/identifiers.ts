@@ -12,7 +12,10 @@ export const NUMERIC_ID = /^\d{1,24}$/;
 const ALPHABET =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
-export type PostRef = { shortcode: string; username?: string } | { id: string };
+export type PostRef =
+  | { shortcode: string; username?: string }
+  | { id: string }
+  | { shareCode: string };
 
 export function webUrl(input: string): URL | undefined {
   try {
@@ -49,9 +52,17 @@ export function parsePostUrl(
     return { shortcode: parts[2] };
 }
 
+export function parseShareUrl(input: string): string | undefined {
+  return webUrl(input)?.pathname.match(
+    /^\/share\/([A-Za-z0-9_-]{4,128})\/?$/,
+  )?.[1];
+}
+
 export function parsePostRef(input: string): PostRef {
   const ref = parsePostUrl(input);
   if (ref) return ref;
+  const shareCode = parseShareUrl(input);
+  if (shareCode) return { shareCode };
   if (NUMERIC_ID.test(input)) return { id: input };
   if (SHORTCODE.test(input) && input.length >= 5) return { shortcode: input };
   throw new ThreadsError(

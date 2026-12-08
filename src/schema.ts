@@ -77,6 +77,7 @@ export const CompactPost = z.object({
   parent: opt(PostReference),
   root: opt(PostReference),
   hasReplies: opt(bool),
+  isReply: opt(bool),
   textTruncated: opt(bool),
 });
 export const Post = CompactPost.extend({

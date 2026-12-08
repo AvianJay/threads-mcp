@@ -147,7 +147,7 @@ export function createHttpServer(
         const abort = () => cancel.abort();
         res.once("close", abort);
         const handler = createMcpHandler(
-          () => makeMcp(service.for(principal)),
+          () => makeMcp(service.for(principal), config.MCP_TOOL_TIMEOUT_MS),
           {
             legacy: "stateless",
             responseMode: "auto",

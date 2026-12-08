@@ -9,7 +9,9 @@ try {
   const config = readConfig(process.env, stdio);
   const service = buildService(config);
   if (stdio) {
-    await serveStdio(() => makeMcp(service.for({ key: "local-stdio" })));
+    await serveStdio(() =>
+      makeMcp(service.for({ key: "local-stdio" }), config.MCP_TOOL_TIMEOUT_MS),
+    );
   } else {
     const { server, close } = createHttpServer(config, service);
     server.on("error", () => {

@@ -45,6 +45,7 @@ const Schema = z.object({
   MCP_GLOBAL_RPM: integer(10, 50_000, 600),
   MCP_USER_RPM: integer(1, 10_000, 60),
   MCP_MAX_CONCURRENCY: integer(1, 500, 30),
+  MCP_TOOL_TIMEOUT_MS: integer(1_000, 90_000, 45_000),
   THREADS_WEB_ENABLED: flag("true"),
   THREADS_WEB_RICH: flag("true"),
   THREADS_ACCESS_TOKEN: token.optional(),
@@ -55,7 +56,7 @@ const Schema = z.object({
     .string()
     .regex(/^v\d{1,2}\.\d{1,2}$/)
     .default("v1.0"),
-  THREADS_TIMEOUT_MS: integer(250, 30_000, 8000),
+  THREADS_TIMEOUT_MS: integer(250, 30_000, 15000),
   THREADS_RETRIES: integer(0, 2, 1),
   THREADS_WEB_RPM: integer(1, 1000, 60),
   THREADS_OFFICIAL_RPM: integer(1, 1000, 50),

@@ -25,8 +25,6 @@ const RICH =
   ) +
   ",owner,gif_url,reposted_post,alt_text,link_attachment_url,topic_tag,is_verified,profile_picture_url,is_spoiler_media,text_entities,text_attachment,poll_attachment{option_a,option_b,option_c,option_d,option_a_votes_percentage,option_b_votes_percentage,option_c_votes_percentage,option_d_votes_percentage,expiration_timestamp}";
 const RELATION = ",root_post,replied_to,is_reply";
-const PROFILE_FIELDS =
-  "id,username,name,biography,profile_picture_url,is_verified";
 const PageResponse = z.object({
   data: z.array(z.unknown()),
   paging: z
@@ -67,10 +65,9 @@ export class OfficialProvider implements Provider {
 
   async getProfile(username: string): Promise<Profile> {
     this.require("threads_profile_discovery");
-    const raw = object(
-      await this.get("profile_lookup", { username, fields: PROFILE_FIELDS }),
-    );
-    const profile = raw && officialProfile(raw);
+    const raw = object(await this.get("profile_lookup", { username }));
+    const account = object(raw?.data) ?? raw;
+    const profile = account && officialProfile(account);
     if (profile?.private)
       throw new ThreadsError("PRIVATE", "Threads marked this profile private.");
     if (!profile || profile.username !== username)
@@ -346,8 +343,15 @@ export class OfficialProvider implements Provider {
         "DELETED",
         "Meta reports that this resource is gone.",
       );
-    const payload = readJson(response.text);
+    let payload: unknown;
+    try {
+      payload = readJson(response.text);
+    } catch (error) {
+      if (response.status === 403) this.http.restrict();
+      throw error;
+    }
     const error = object(object(payload)?.error);
+    if (!error && response.status === 403) this.http.restrict();
     if (error) {
       const code = error.code;
       const subcode = error.error_subcode;

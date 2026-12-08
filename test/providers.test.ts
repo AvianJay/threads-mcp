@@ -347,3 +347,132 @@ test("encrypted cursors authenticate query, user and expiration; bucket refills"
   time += 500;
   assert.equal(limit.take("one"), 0);
 });
+
+test("Threads share URLs resolve using only allowlisted public redirects", async () => {
+  const links: string[] = [];
+  const provider = new PublicWebProvider(
+    http(async (input, init) => {
+      const url = new URL(String(input));
+      links.push(url.href);
+      if (url.pathname.startsWith("/share/")) {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            Location: "https://threads.net/@sample/post/DCkkKl_OGb1?x=tracking",
+          },
+        });
+      }
+      return webFixture()(input, init);
+    }),
+    true,
+  );
+  const ref = parsePostRef("https://www.threads.com/share/Abc123q/");
+  const post = await provider.getPost(ref);
+  assert.equal(post.id, "threads:DCkkKl_OGb1");
+  assert.ok(links.includes("https://threads.net/@sample/post/DCkkKl_OGb1"));
+  assert.equal(
+    links.some((link) => link.includes("tracking")),
+    false,
+  );
+  const crossHost = new PublicWebProvider(
+    http(
+      async () =>
+        new Response(null, {
+          status: 302,
+          headers: {
+            Location: "https://evil.example/@sample/post/DCkkKl_OGb1",
+          },
+        }),
+    ),
+    true,
+  );
+  await assert.rejects(
+    crossHost.getPost(ref),
+    errorCode("UPSTREAM_RESTRICTED"),
+  );
+});
+
+test("public timelines move from local result offsets to Meta's native cursor", async () => {
+  const requests: string[] = [];
+  const base = webFixture();
+  const transport: Transport = async (input, init) => {
+    const name = new Headers(init?.headers).get("X-FB-Friendly-Name");
+    if (
+      name === "BarcelonaProfileThreadsTabDirectQuery" ||
+      name === "BarcelonaProfileThreadsTabRefetchableDirectQuery"
+    ) {
+      const vars = JSON.parse(
+        (init?.body as URLSearchParams).get("variables")!,
+      );
+      requests.push(vars.after ?? "initial");
+      const raw = fixture("web-target").data.media;
+      const second = {
+        ...raw,
+        permalink: "https://www.threads.com/@sample/post/DCoiUQmOHvp",
+        code: "DCoiUQmOHvp",
+      };
+      const third = {
+        ...raw,
+        permalink: "https://www.threads.com/@sample/post/DCmPQqaRPWa",
+        code: "DCmPQqaRPWa",
+      };
+      const posts = vars.after ? [third] : [raw, second];
+      return Response.json({
+        data: {
+          mediaData: {
+            edges: posts.map((post) => ({
+              node: { thread_items: [{ post }] },
+            })),
+            page_info: {
+              has_next_page: !vars.after,
+              end_cursor: vars.after ? null : "meta-native-cursor",
+            },
+          },
+        },
+      });
+    }
+    return base(input, init);
+  };
+  const provider = new PublicWebProvider(http(transport), true);
+  const timeline = provider.getUserPosts!;
+  const first = await timeline("sample", { limit: 1 });
+  const second = await timeline("sample", { limit: 1, cursor: first.next });
+  const third = await timeline("sample", { limit: 1, cursor: second.next });
+  assert.deepEqual(
+    [first, second, third].map((page) => page.items[0].shortcode),
+    ["DCkkKl_OGb1", "DCoiUQmOHvp", "DCmPQqaRPWa"],
+  );
+  assert.deepEqual(requests, ["initial", "initial", "meta-native-cursor"]);
+  assert.equal(third.next, undefined);
+});
+
+test("Graph IDs resolve through logged-out evidence without returning shared-token content", async () => {
+  const raw = fixture("official-page").data[0];
+  const provider = new OfficialProvider(
+    http(async (input) => {
+      assert.match(String(input), new RegExp(`/v1.0/${raw.id}\\?`));
+      return Response.json({
+        ...raw,
+        text: "Available only through the Graph response",
+      });
+    }),
+    "v1.0",
+    { token: "test-meta-token", scopes: ["threads_basic"] },
+    async (ref) => {
+      assert.deepEqual(ref, { shortcode: "DCkkKl_OGb1", username: "sample" });
+      return webPost(fixture("web-target").data.media)!;
+    },
+  );
+  const post = await provider.getPost({ id: raw.id });
+  assert.equal(post.source, "web");
+  assert.equal(post.text, "Hello 👋 spoiler @sample_friend");
+  const noWitness = new OfficialProvider(
+    http(async () => Response.json(raw)),
+    "v1.0",
+    { token: "test-meta-token", scopes: ["threads_basic"] },
+    async () => {
+      throw new ThreadsError("PRIVATE", "Private");
+    },
+  );
+  await assert.rejects(noWitness.getPost({ id: raw.id }), errorCode("PRIVATE"));
+});

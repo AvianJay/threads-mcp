@@ -308,6 +308,7 @@ export function webPost(raw: Raw): Post | undefined {
   const attachment = fragments(object(info?.snippet_attachment_info));
   const text = body.text ?? str(object(raw.caption)?.text);
   const share = object(info?.share_info);
+  const parentAuthor = author(info?.reply_to_author);
   const spoiler = bool(info?.is_spoiler_media);
   const topic = str(object(info?.tag_header)?.display_name);
   const linkAttachment = safeLink(object(info?.link_preview_attachment)?.url);
@@ -318,6 +319,7 @@ export function webPost(raw: Raw): Post | undefined {
     url: postURL(shortcode, username),
     source: "web",
     completeness: "record",
+    isReply: bool(info?.is_reply),
     author: author(user) ?? { username },
     text,
     createdAt: timestamp(raw.taken_at),
@@ -330,11 +332,15 @@ export function webPost(raw: Raw): Post | undefined {
       reposts: count(info?.repost_count ?? raw.repost_count),
       quotes: count(info?.quote_count ?? raw.quote_count),
       shares: count(info?.reshare_count ?? share?.reshare_count),
-      views: count(
-        info?.view_count ??
-          raw.view_count ??
-          object(info?.public_view_count_card_attachment_info)?.view_count,
-      ),
+      views:
+        raw.like_and_view_counts_disabled === true
+          ? undefined
+          : count(
+              info?.view_count ??
+                raw.view_count ??
+                object(info?.public_view_count_card_attachment_info)
+                  ?.view_count,
+            ),
     },
     ...linkData(
       [text, attachment.text].filter((x) => x !== undefined).join("\n") || text,
@@ -351,10 +357,11 @@ export function webPost(raw: Raw): Post | undefined {
     mediaType: identity(raw.media_type),
     quotedPost: reference(share?.quoted_post, "web"),
     repostedPost: reference(share?.reposted_post ?? raw.reposted_post, "web"),
-    parent: reference(
-      info?.reply_to_post ?? raw.replied_to ?? info?.reply_to_post_id,
-      "web",
-    ),
+    parent:
+      reference(
+        info?.reply_to_post ?? raw.replied_to ?? info?.reply_to_post_id,
+        "web",
+      ) ?? (parentAuthor ? { author: parentAuthor } : undefined),
     root: reference(
       info?.root_post ?? raw.root_post ?? info?.root_post_id,
       "web",
@@ -462,6 +469,7 @@ export function officialPost(raw: Raw): Post | undefined {
     text,
     createdAt: timestamp(raw.timestamp),
     hasReplies: bool(raw.has_replies),
+    isReply: bool(raw.is_reply),
     media: officialMedia(raw),
     mediaType: str(raw.media_type),
     textAttachments: attachment !== undefined ? [attachment] : undefined,

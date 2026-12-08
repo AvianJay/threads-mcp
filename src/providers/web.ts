@@ -5,6 +5,7 @@ import {
   codeToMediaId,
   mediaIdToCode,
   parsePostUrl,
+  parseShareUrl,
   postURL,
   profileURL,
   webUrl,
@@ -521,6 +522,23 @@ export class PublicWebProvider implements Provider {
   }
 
   private async postContext(ref: PostRef) {
+    if ("shareCode" in ref) {
+      const href = new URL(`/share/${ref.shareCode}/`, WEB_ORIGIN).href;
+      const context = await this.page(
+        href,
+        (url) =>
+          parseShareUrl(url.href) === ref.shareCode ||
+          parsePostUrl(url.href) !== undefined,
+      );
+      const code =
+        parsePostUrl(context.href)?.shortcode ?? context.preview?.shortcode;
+      if (!code)
+        throw new ThreadsError(
+          "UNAVAILABLE",
+          "Threads did not resolve this public share URL to a post.",
+        );
+      return { code, context };
+    }
     const code = "id" in ref ? mediaIdToCode(ref.id) : ref.shortcode;
     const href = postURL(code, "username" in ref ? ref.username : undefined);
     const context = await this.page(href, postRedirect(code));

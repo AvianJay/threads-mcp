@@ -101,7 +101,7 @@ function title(post: Post): string {
   return phrase ? `${author} · ${phrase}` : author;
 }
 
-export function makeMcp(research: Research): McpServer {
+export function makeMcp(research: Research, timeoutMs = 45_000): McpServer {
   const server = new McpServer(
     { name: "threads-mcp", version: "0.1.0" },
     {
@@ -121,8 +121,23 @@ export function makeMcp(research: Research): McpServer {
       name,
       { description, inputSchema, outputSchema, annotations: READ_ONLY },
       async (input: unknown): Promise<CallToolResult> => {
+        let timeout: ReturnType<typeof setTimeout> | undefined;
         try {
-          const output = outputSchema.parse(await run(input as z.output<I>));
+          const deadline = new Promise<never>((_, reject) => {
+            timeout = setTimeout(
+              () =>
+                reject(
+                  new ThreadsError(
+                    "TIMEOUT",
+                    "This operation exceeded the server's time budget. Retry or request a smaller page.",
+                  ),
+                ),
+              timeoutMs,
+            ).unref();
+          });
+          const output = outputSchema.parse(
+            await Promise.race([run(input as z.output<I>), deadline]),
+          );
           return {
             content: [{ type: "text", text: JSON.stringify(output) }],
             structuredContent: output as Record<string, unknown>,
@@ -146,6 +161,8 @@ export function makeMcp(research: Research): McpServer {
             isError: true,
             content: [{ type: "text", text: JSON.stringify(result) }],
           };
+        } finally {
+          clearTimeout(timeout);
         }
       },
     );

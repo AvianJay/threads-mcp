@@ -4,14 +4,17 @@ import type { Post, Profile } from "../schema.ts";
 import { object, webPost, webProfile } from "./normalize.ts";
 import type { Page, PageInput } from "./types.ts";
 
-function readEdges(value: unknown): unknown[] {
+function readEdges(value: unknown) {
   const result = object(object(object(value)?.data)?.searchResults);
   if (!Array.isArray(result?.edges))
     throw new ThreadsError(
       "UPSTREAM_SCHEMA",
       "Threads changed its public search response.",
     );
-  return result.edges;
+  return {
+    edges: result.edges as unknown[],
+    more: object(result.page_info)?.has_next_page === true,
+  };
 }
 
 export function paginateSnapshot<T>(
@@ -54,7 +57,7 @@ export function searchPostPage(
     sort: "relevance" | "latest";
   },
 ): Page<Post> {
-  const edges = readEdges(value);
+  const { edges, more } = readEdges(value);
   let understood = 0;
   const start = input.since ? Date.parse(input.since) : -Infinity;
   const end = input.until ? Date.parse(input.until) : Infinity;
@@ -90,14 +93,17 @@ export function searchPostPage(
         (Date.parse(b.createdAt ?? "") || 0) -
         (Date.parse(a.createdAt ?? "") || 0),
     );
-  return paginateSnapshot(posts, input, (post) => post.id, omitted);
+  return {
+    ...paginateSnapshot(posts, input, (post) => post.id, omitted),
+    upstreamMayHaveMore: more,
+  };
 }
 
 export function searchProfilePage(
   value: unknown,
   input: PageInput,
 ): Page<Profile> {
-  const edges = readEdges(value);
+  const { edges, more } = readEdges(value);
   const profiles = edges.flatMap((edge) => {
     const raw = object(object(edge)?.node);
     return raw ? (webProfile(raw) ?? []) : [];
@@ -107,12 +113,15 @@ export function searchProfilePage(
       "UPSTREAM_SCHEMA",
       "Threads did not return recognized profile search records.",
     );
-  return paginateSnapshot(
-    profiles,
-    input,
-    (profile) => profile.username,
-    edges.length - profiles.length,
-  );
+  return {
+    ...paginateSnapshot(
+      profiles,
+      input,
+      (profile) => profile.username,
+      edges.length - profiles.length,
+    ),
+    upstreamMayHaveMore: more,
+  };
 }
 
 function mediaInfo(value: unknown) {
@@ -162,8 +171,8 @@ export function webAncestors(
   const depth =
     typeof info.reply_level === "number" ? info.reply_level : undefined;
   if (posts.length && depth !== undefined && depth === posts.length) {
-    target.parent ??= toReference(posts.at(-1)!);
-    target.root ??= toReference(posts[0]);
+    target.parent = { ...target.parent, ...toReference(posts.at(-1)!) };
+    target.root = { ...target.root, ...toReference(posts[0]) };
   }
   return { posts, missing: depth === undefined || posts.length !== depth };
 }
@@ -199,7 +208,10 @@ export function webReplies(
       }
       if (post.id === target.id) return [];
       if (index === 0) post.parent ??= toReference(target);
-      if (!post.root && target.root) post.root = target.root;
+      if (!post.root)
+        post.root =
+          target.root ??
+          (target.isReply === false ? toReference(target) : undefined);
       return [post];
     });
   });
