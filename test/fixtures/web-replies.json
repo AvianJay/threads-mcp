@@ -1,0 +1,79 @@
+{
+  "data": {
+    "media": {
+      "id": "XDTMediaDict:3505085467659364085",
+      "text_post_app_info": {
+        "direct_replies": {
+          "edges": [
+            {
+              "cursor": null,
+              "node": {
+                "posts": {
+                  "edges": [
+                    {
+                      "node": {
+                        "pk": "3506203235699948521",
+                        "code": "DCoiUQmOHvp",
+                        "user": {
+                          "username": "other",
+                          "text_post_app_is_private": false
+                        },
+                        "caption": { "text": "Visible reply." },
+                        "taken_at": 1732059870,
+                        "text_post_app_info": {
+                          "is_reply": true,
+                          "direct_reply_count": 1
+                        }
+                      }
+                    },
+                    {
+                      "node": {
+                        "pk": "3505556475701687706",
+                        "code": "DCmPQqaRPWa",
+                        "user": {
+                          "username": "nested",
+                          "text_post_app_is_private": false
+                        },
+                        "caption": { "text": "Visible nested reply." },
+                        "taken_at": 1732060870,
+                        "text_post_app_info": {
+                          "is_reply": true,
+                          "reply_to_post_id": "3506203235699948521"
+                        }
+                      }
+                    }
+                  ],
+                  "page_info": { "end_cursor": null, "has_next_page": false }
+                },
+                "post_ids": { "edges": [] }
+              }
+            },
+            {
+              "cursor": null,
+              "node": {
+                "posts": {
+                  "edges": [
+                    {
+                      "node": {
+                        "code": "DCAaABCDEFa",
+                        "user": {
+                          "username": "hidden",
+                          "text_post_app_is_private": true
+                        },
+                        "caption": { "text": "Private fixture text." }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "page_info": { "end_cursor": null, "has_next_page": true }
+        },
+        "pinned_replies": { "edges": [] },
+        "self_thread": null,
+        "has_unavailable_replies": true
+      }
+    }
+  }
+}

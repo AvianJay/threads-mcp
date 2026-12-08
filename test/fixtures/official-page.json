@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "id": "18173432332309060",
+      "media_type": "TEXT_POST",
+      "permalink": "https://www.threads.net/@sample/post/DCkkKl_OGb1",
+      "username": "sample",
+      "text": "Example Graph result.",
+      "timestamp": "2025-01-01T00:00:00+0000",
+      "shortcode": "DCkkKl_OGb1",
+      "has_replies": false,
+      "topic_tag": "Example topic",
+      "poll_attachment": {
+        "option_a": "a",
+        "option_a_votes_percentage": "0",
+        "option_b": "b",
+        "option_b_votes_percentage": 100
+      }
+    }
+  ],
+  "paging": { "cursors": { "before": "opaque-before", "after": "opaque-next" } }
+}

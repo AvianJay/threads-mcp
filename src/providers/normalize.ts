@@ -71,7 +71,12 @@ function timestamp(value: unknown): string | undefined {
   )
     return;
   const date = new Date(typeof value === "number" ? value * 1000 : value);
-  if (Number.isFinite(date.getTime())) return date.toISOString();
+  if (
+    Number.isFinite(date.getTime()) &&
+    date.getUTCFullYear() >= 0 &&
+    date.getUTCFullYear() <= 9999
+  )
+    return date.toISOString();
 }
 
 function profile(raw: Raw, official: boolean): Profile | undefined {
@@ -82,16 +87,20 @@ function profile(raw: Raw, official: boolean): Profile | undefined {
     const url = safeLink(link?.url);
     return url ? [{ url, title: str(link?.title) }] : [];
   });
+  const versions = list(raw.hd_profile_pic_versions)
+    ?.map(object)
+    .sort((a, b) => (count(b?.width) ?? 0) - (count(a?.width) ?? 0));
+  const webAvatar =
+    versions?.map((item) => safeLink(item?.url)).find(Boolean) ??
+    safeLink(raw.profile_pic_url);
   const author = Profile.safeParse({
     username,
     url: profileURL(username),
     userId: identity(raw.pk ?? raw.id),
     displayName: str(official ? (raw.name ?? raw.display_name) : raw.full_name),
-    avatar: safeLink(
-      official
-        ? (raw.profile_picture_url ?? raw.threads_profile_picture_url)
-        : raw.profile_pic_url,
-    ),
+    avatar: official
+      ? safeLink(raw.profile_picture_url ?? raw.threads_profile_picture_url)
+      : webAvatar,
     verified: bool(raw.is_verified),
     private: bool(raw.text_post_app_is_private ?? raw.is_private),
     federated: bool(raw.text_post_app_has_fediverse_enabled),
@@ -313,7 +322,10 @@ export function webPost(raw: Raw): Post | undefined {
     text,
     createdAt: timestamp(raw.taken_at),
     counts: {
-      likes: count(raw.like_count),
+      likes:
+        raw.like_and_view_counts_disabled === true
+          ? undefined
+          : count(raw.like_count),
       replies: count(info?.direct_reply_count),
       reposts: count(info?.repost_count ?? raw.repost_count),
       quotes: count(info?.quote_count ?? raw.quote_count),

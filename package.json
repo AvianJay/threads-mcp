@@ -8,7 +8,7 @@
     "start": "node --env-file-if-exists=.env dist/index.js",
     "lint": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.ts"
+    "test": "tsc -p tsconfig.test.json && node --test .test-build/test/*.test.js"
   },
   "repository": {
     "type": "git",
@@ -29,6 +29,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/inspector": "2.18.0",
     "@types/node": "26.6.11",
     "prettier": "3.10.2",

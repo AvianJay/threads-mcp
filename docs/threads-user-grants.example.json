@@ -1,0 +1,11 @@
+[
+  {
+    "subject": "example-immutable-idp-subject",
+    "token": "replace-with-a-delegated-meta-token",
+    "scopes": [
+      "threads_basic",
+      "threads_keyword_search",
+      "threads_read_replies"
+    ]
+  }
+]

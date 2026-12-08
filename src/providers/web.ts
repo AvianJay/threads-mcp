@@ -16,8 +16,37 @@ import { object, safeLink, webPost, webProfile } from "./normalize.ts";
 import type { Raw } from "./normalize.ts";
 import { postRedirect, readJson } from "./http.ts";
 import type { UpstreamHttp } from "./http.ts";
-import { TARGET, targetVariables } from "./web-queries.ts";
-import type { Page, PageInput, Provider, Thread } from "./types.ts";
+import {
+  TARGET,
+  targetVariables,
+  SEARCH,
+  PEOPLE,
+  searchFlags,
+  peopleFlags,
+  publicFlags,
+  DOWN,
+  downFlags,
+  UP,
+  upFlags,
+  TIMELINE,
+  timelineFlags,
+  TIMELINE_NEXT,
+  timelineNextFlags,
+} from "./web-queries.ts";
+import {
+  searchPostPage,
+  searchProfilePage,
+  webAncestors,
+  webReplies,
+  webTimeline,
+} from "./web-pages.ts";
+import type {
+  Page,
+  PageInput,
+  Provider,
+  SearchInput,
+  Thread,
+} from "./types.ts";
 
 type PageContext = {
   lsd?: string;
@@ -210,37 +239,169 @@ export function legacyThread(
 
 export class PublicWebProvider implements Provider {
   readonly name = "web";
+  readonly getUserPosts?: (
+    username: string,
+    input: PageInput,
+  ) => Promise<Page<Post>>;
+  readonly searchPosts?: (input: SearchInput) => Promise<Page<Post>>;
+  readonly searchProfiles?: (
+    query: string,
+    input: PageInput,
+  ) => Promise<Page<Profile>>;
   constructor(
     private http: UpstreamHttp,
     private rich: boolean,
-  ) {}
+  ) {
+    if (rich) {
+      this.getUserPosts = (username, input) =>
+        this.publicTimeline(username, input);
+      this.searchPosts = (input) => this.searchPublicPosts(input);
+      this.searchProfiles = (query, input) =>
+        this.searchPublicProfiles(query, input);
+    }
+  }
+
+  private async searchPublicPosts(input: SearchInput): Promise<Page<Post>> {
+    const context = await this.searchContext(input.query);
+    const power_search_info =
+      input.since || input.until
+        ? {
+            lookback_min_unixtime: input.since
+              ? Math.floor(Date.parse(input.since) / 1000)
+              : undefined,
+            lookback_max_unixtime: input.until
+              ? Math.floor(Date.parse(input.until) / 1000)
+              : undefined,
+          }
+        : undefined;
+    const result = await this.query(context, SEARCH, {
+      query: input.query,
+      recent: input.sort === "latest" ? 1 : 0,
+      search_surface: "keyword",
+      power_search_info,
+      ...publicFlags(searchFlags),
+    });
+    return searchPostPage(result, input);
+  }
+
+  private async searchPublicProfiles(
+    query: string,
+    input: PageInput,
+  ): Promise<Page<Profile>> {
+    const context = await this.searchContext(query);
+    const result = await this.query(context, PEOPLE, {
+      query,
+      search_surface: "keyword",
+      ...publicFlags(peopleFlags),
+    });
+    return searchProfilePage(result, input);
+  }
+
+  private async searchContext(query: string): Promise<PageContext> {
+    const url = new URL("/search/", WEB_ORIGIN);
+    url.searchParams.set("q", query);
+    return this.page(
+      url.href,
+      (next) =>
+        webUrl(next.href) !== undefined && /^\/search\/?$/.test(next.pathname),
+    );
+  }
 
   async getPost(ref: PostRef): Promise<Post> {
     const { code, context } = await this.postContext(ref);
+    return this.getPostFromContext(code, context);
+  }
+
+  async getThread(ref: PostRef, input: PageInput): Promise<Thread> {
+    const { code, context } = await this.postContext(ref);
+    for (const value of context.payloads) {
+      const snapshot = legacyThread(value, code, input);
+      if (snapshot && !input.cursor) return snapshot;
+    }
+    const post = await this.getPostFromContext(code, context);
+    if (!this.rich || !context.lsd) {
+      if (input.cursor)
+        throw new ThreadsError(
+          "INVALID_CURSOR",
+          "This public conversation has no continuation cursor.",
+        );
+      return {
+        post,
+        warnings: [
+          "The public web page did not include a reply list or confirmed ancestry.",
+        ],
+      };
+    }
+    const warnings: string[] = [];
+    const vars = { postID: codeToMediaId(code) };
+    const [up, down] = await Promise.allSettled([
+      input.cursor
+        ? Promise.resolve(undefined)
+        : this.query(context, UP, { ...vars, ...publicFlags(upFlags) }),
+      this.query(context, DOWN, {
+        ...vars,
+        first: 20,
+        ...publicFlags(downFlags),
+      }),
+    ]);
+    if (down.status === "rejected") throw down.reason;
+    let ancestors: Post[] | undefined;
+    if (up.status === "fulfilled" && up.value !== undefined) {
+      const result = webAncestors(up.value, post);
+      ancestors = result.posts;
+      if (result.missing)
+        warnings.push("Threads did not expose every ancestor of this reply.");
+    } else if (up.status === "rejected") {
+      if (
+        !(up.reason instanceof ThreadsError) ||
+        up.reason.code === "UPSTREAM_RESTRICTED"
+      )
+        throw up.reason;
+      warnings.push(`Could not load ancestors (${up.reason.code}).`);
+    }
+    const replies = webReplies(down.value, post, input, true);
+    if (replies.upstreamMayHaveMore)
+      warnings.push(
+        "Threads reports additional or unavailable replies outside this public snapshot.",
+      );
+    return { post, ancestors, replies, warnings };
+  }
+
+  private async getPostFromContext(
+    code: string,
+    context: PageContext,
+  ): Promise<Post> {
     const preloaded = context.payloads
       .map(directMedia)
       .find((raw) => raw?.code === code);
-    const raw =
-      preloaded ??
-      (this.rich && context.lsd
-        ? directMedia(
-            await this.query(
-              context,
-              TARGET,
-              targetVariables(codeToMediaId(code)),
-            ),
-          )
-        : undefined);
-    if (raw) {
-      const issue = publicIssue(raw);
-      if (issue) throw issue;
-      const post = webPost(raw);
-      if (post?.shortcode === code) return post;
-      if (raw.code === code)
-        throw new ThreadsError(
-          "UPSTREAM_SCHEMA",
-          "The post was identified but Threads changed its rich data format.",
+    let media = preloaded;
+    if (!media && this.rich && context.lsd) {
+      try {
+        media = directMedia(
+          await this.query(
+            context,
+            TARGET,
+            targetVariables(codeToMediaId(code)),
+          ),
         );
+      } catch (error) {
+        if (
+          !(error instanceof ThreadsError) ||
+          error.code !== "UPSTREAM_SCHEMA" ||
+          context.preview?.shortcode !== code
+        )
+          throw error;
+      }
+    }
+    if (media) {
+      const issue = publicIssue(media);
+      if (issue) throw issue;
+      const post = webPost(media);
+      if (post?.shortcode === code) return post;
+      throw new ThreadsError(
+        "UPSTREAM_SCHEMA",
+        "Threads returned a mismatched media object.",
+      );
     }
     if (context.preview?.shortcode === code) return context.preview;
     throw new ThreadsError(
@@ -249,77 +410,91 @@ export class PublicWebProvider implements Provider {
     );
   }
 
-  async getThread(ref: PostRef, input: PageInput): Promise<Thread> {
-    if (input.cursor)
+  async getReplies(ref: PostRef, input: PageInput): Promise<Page<Post>> {
+    const { code, context } = await this.postContext(ref);
+    if (!this.rich || !context.lsd) {
+      for (const value of context.payloads) {
+        const snapshot = legacyThread(value, code, input);
+        if (snapshot?.replies && !input.cursor) return snapshot.replies;
+      }
+      unsupported("The Threads page did not expose structured replies.");
+    }
+    const post = await this.getPostFromContext(code, context);
+    const data = await this.query(context, DOWN, {
+      postID: codeToMediaId(code),
+      first: 20,
+      ...publicFlags(downFlags),
+    });
+    return webReplies(data, post, input, false);
+  }
+
+  private async publicTimeline(
+    username: string,
+    input: PageInput,
+  ): Promise<Page<Post>> {
+    const context = await this.profileContext(username);
+    const profile = await this.profileFromContext(username, context);
+    if (profile.private)
+      throw new ThreadsError("PRIVATE", "This Threads profile is private.");
+    if (!profile.userId || !/^\d{1,24}$/.test(profile.userId)) {
+      throw new ThreadsError(
+        "UPSTREAM_SCHEMA",
+        "Threads omitted the profile's public identifier.",
+      );
+    }
+    const parsed = input.cursor?.match(/^([^|]*)\|([^|]*)$/);
+    if (input.cursor && !parsed)
       throw new ThreadsError(
         "INVALID_CURSOR",
-        "This web conversation has no continuation cursor.",
+        "Invalid profile timeline cursor.",
       );
-    const { code, context } = await this.postContext(ref);
-    for (const value of context.payloads) {
-      const snapshot = legacyThread(value, code, input);
-      if (snapshot) return snapshot;
-    }
-    const post = await this.getPostFromContext(ref, code, context);
-    if (post.hasReplies === false && !post.parent && !post.root) {
-      return {
-        post,
-        replies: { items: [], coverage: "visible_snapshot" },
-        warnings: [
-          "Threads reports zero direct replies. Ancestry is unavailable.",
-        ],
-      };
-    }
+    const after = parsed?.[1] || undefined;
+    const offset = parsed?.[2] || undefined;
+    const query = after ? TIMELINE_NEXT : TIMELINE;
+    const flags = after ? timelineNextFlags : timelineFlags;
+    const value = await this.query(context, query, {
+      userID: profile.userId,
+      first: 20,
+      after,
+      allow_page_info_for_lox_user: true,
+      ...publicFlags(flags),
+    });
+    const { page, after: upstreamCursor } = webTimeline(value, username, {
+      ...input,
+      cursor: offset,
+    });
+    const next = page.next
+      ? `${after ?? ""}|${page.next}`
+      : upstreamCursor && upstreamCursor !== after
+        ? `${upstreamCursor}|`
+        : undefined;
     return {
-      post,
-      warnings: [
-        "The public web response did not include a reply list or verified ancestry.",
-      ],
+      ...page,
+      next,
+      coverage: upstreamCursor || after ? "upstream" : "visible_snapshot",
     };
   }
 
-  private async getPostFromContext(
-    ref: PostRef,
-    code: string,
-    context: PageContext,
-  ): Promise<Post> {
-    if (this.rich && context.lsd) {
-      const media = directMedia(
-        await this.query(context, TARGET, targetVariables(codeToMediaId(code))),
-      );
-      if (media) {
-        const issue = publicIssue(media);
-        if (issue) throw issue;
-        const post = webPost(media);
-        if (post?.shortcode === code) return post;
-        throw new ThreadsError(
-          "UPSTREAM_SCHEMA",
-          "Threads returned a mismatched media object.",
-        );
-      }
-    }
-    if (context.preview?.shortcode === code) return context.preview;
-    return this.getPost(ref);
-  }
-
-  async getReplies(ref: PostRef, input: PageInput): Promise<Page<Post>> {
-    const result = await this.getThread(ref, input);
-    return (
-      result.replies ??
-      unsupported(
-        "Threads' public web response did not expose a reply list for this post.",
-      )
+  async getProfile(username: string): Promise<Profile> {
+    return this.profileFromContext(
+      username,
+      await this.profileContext(username),
     );
   }
 
-  async getProfile(username: string): Promise<Profile> {
-    const href = profileURL(username);
-    const context = await this.page(
-      href,
+  private profileContext(username: string): Promise<PageContext> {
+    return this.page(
+      profileURL(username),
       (url) =>
         webUrl(url.href) !== undefined &&
         url.pathname.toLowerCase().replace(/\/$/, "") === `/@${username}`,
     );
+  }
+
+  private async profileFromContext(
+    username: string,
+    context: PageContext,
+  ): Promise<Profile> {
     if (context.profile?.username === username) return context.profile;
     if (this.rich && context.lsd) {
       const name = "BarcelonaProfilePageFallbackQuery";

@@ -96,16 +96,23 @@ export class OfficialProvider implements Provider {
   // Authenticated media and replies must have independent logged-out evidence.
   async getPost(ref: PostRef): Promise<Post> {
     this.require("threads_basic");
+    // Graph object IDs can differ from the public web media ID. Resolve the ID,
+    // then use its canonical URL to find independently public content.
+    if ("id" in ref) {
+      const raw = object(await this.withFields(ref.id, {}, ""));
+      const post = raw && raw.id === ref.id ? officialPost(raw) : undefined;
+      if (!post)
+        throw new ThreadsError(
+          "UNAVAILABLE",
+          "Meta did not return a public canonical URL for that ID.",
+        );
+      return this.witness({
+        shortcode: post.shortcode,
+        username: post.author?.username,
+      });
+    }
     const witness = await this.witness(ref);
-    const id = this.graphId(ref, witness);
-    const raw = object(await this.withFields(id, {}, ""));
-    const post = raw && officialPost(raw);
-    if (!post || post.id !== witness.id)
-      throw new ThreadsError(
-        "UNAVAILABLE",
-        "Threads did not return the same public post via Graph API.",
-      );
-    return post;
+    return witness;
   }
 
   async getReplies(ref: PostRef, input: PageInput): Promise<Page<Post>> {

@@ -13,6 +13,7 @@ export type Page<T> = {
   next?: string;
   coverage: "upstream" | "visible_snapshot";
   omitted?: number;
+  upstreamMayHaveMore?: boolean;
 };
 export type Thread = {
   post: Post;

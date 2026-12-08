@@ -1,0 +1,78 @@
+{
+  "data": {
+    "media": {
+      "pk": "3505085467659364085",
+      "code": "DCkkKl_OGb1",
+      "permalink": "https://www.threads.net/@sample/post/DCkkKl_OGb1",
+      "user": {
+        "pk": "63082166531",
+        "username": "sample",
+        "full_name": "Example Author",
+        "profile_pic_url": "https://example.com/avatar.png",
+        "is_verified": false,
+        "text_post_app_is_private": false
+      },
+      "taken_at": 1732058770,
+      "like_count": 0,
+      "media_type": 8,
+      "carousel_media": [
+        {
+          "image_versions2": {
+            "candidates": [
+              { "url": "https://example.com/image.jpg", "width": 1024 }
+            ]
+          },
+          "accessibility_caption": "An image"
+        },
+        {
+          "video_versions": [{ "url": "https://example.com/video.mp4" }],
+          "text_post_app_info": { "is_spoiler_media": true }
+        }
+      ],
+      "text_post_app_info": {
+        "direct_reply_count": 2,
+        "quote_count": 0,
+        "repost_count": null,
+        "is_spoiler_media": false,
+        "text_fragments": {
+          "fragments": [
+            { "plaintext": "Hello 👋 " },
+            { "plaintext": "spoiler", "styling_info": { "is_spoiler": true } },
+            { "plaintext": " " },
+            {
+              "mention_fragment": {
+                "mentioned_user": { "username": "sample_friend" }
+              }
+            }
+          ]
+        },
+        "snippet_attachment_info": {
+          "text_fragments": {
+            "fragments": [{ "plaintext": "Longer attached text." }]
+          }
+        },
+        "tag_header": { "display_name": "Example Topic" },
+        "link_preview_attachment": { "url": "https://example.com/article" },
+        "share_info": {
+          "quoted_post": {
+            "code": "DCoiUQmOHvp",
+            "user": { "username": "other" },
+            "caption": { "text": "A quote." }
+          }
+        },
+        "poll_attachment": {
+          "poll_id": "12345",
+          "tallies": [
+            { "text": "First", "count": 0 },
+            { "text": "Second", "count": null }
+          ],
+          "expires_at": 1732059770
+        },
+        "is_post_unavailable": false,
+        "post_tombstone_info": null,
+        "private_reply_partner": null
+      }
+    },
+    "viewer": { "user": null }
+  }
+}
